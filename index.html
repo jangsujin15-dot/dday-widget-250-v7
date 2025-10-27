@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>D-Day 위젯 (250x250 · Centered)</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --fg: #111827;
+      --accent: #22c55e;
+      --inactive: #e5e7eb;
+    }
+    html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans KR", sans-serif;}
+    .wrap{ width:250px; height:250px; display:flex; align-items:center; justify-content:center; margin:auto }
+    #c{ display:block; width:250px; height:250px }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <canvas id="c"></canvas>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <script>
+    // ===== 설정 =====
+    const DDAY_ISO = '2025-12-31T00:00:00+09:00';       // D-Day (KST 자정)
+    const WINDOW_START_ISO = '2025-10-26T00:00:00+09:00';// 도넛 진행 시작일 (D-66)
+    const SPAN_DAYS = 66; // D-66 ~ D-Day
+    const COLOR_FILLED = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+    const COLOR_EMPTY  = getComputedStyle(document.documentElement).getPropertyValue('--inactive').trim();
+    const FG = getComputedStyle(document.documentElement).getPropertyValue('--fg').trim();
+
+    // ===== 유틸 (KST 기준) =====
+    function nowKST(){ return new Date(new Date().toLocaleString('en-US', { timeZone:'Asia/Seoul' })); }
+    function startOfDayKST(d){ const nd=new Date(d.toLocaleString('en-US',{timeZone:'Asia/Seoul'})); return new Date(nd.getFullYear(), nd.getMonth(), nd.getDate()); }
+    function daysBetweenKST(a,b){ return Math.round((startOfDayKST(b) - startOfDayKST(a)) / (24*60*60*1000)); }
+    const clamp=(v,min,max)=>Math.min(max,Math.max(min,v));
+
+    const DDAY = new Date(DDAY_ISO);
+    const WINDOW_START = new Date(WINDOW_START_ISO);
+
+    let currentLabel = 'D-66';
+
+    // 중앙 텍스트: 정확한 수직 중앙에 두 줄을 배치 (폰트 메트릭 기반)
+    const centerText = {
+      id: 'centerText',
+      afterDatasetsDraw(chart){
+        const {ctx} = chart;
+        const meta = chart.getDatasetMeta(0);
+        if (!meta || !meta.data || !meta.data[0]) return;
+        const cx = meta.data[0].x;
+        const cy = meta.data[0].y;
+
+        // 측정: 라벨(볼드 28px) + 서브(11px) + 간격 6px
+        const bigSize = 28, subSize = 11, gap = 6;
+        ctx.textAlign = 'center';
+        // big line
+        ctx.font = '800 '+bigSize+'px system-ui, -apple-system, Segoe UI, Roboto, Arial';
+        const m1 = ctx.measureText(currentLabel);
+        const a1 = m1.actualBoundingBoxAscent || bigSize*0.8;
+        const d1 = m1.actualBoundingBoxDescent || bigSize*0.2;
+        const h1 = a1 + d1;
+        // sub line
+        ctx.font = subSize+'px system-ui, -apple-system, Segoe UI, Roboto, Arial';
+        const m2 = ctx.measureText('D-day 2025-12-31');
+        const a2 = m2.actualBoundingBoxAscent || subSize*0.8;
+        const d2 = m2.actualBoundingBoxDescent || subSize*0.2;
+        const h2 = a2 + d2;
+
+        const totalH = h1 + gap + h2;
+        const y1 = cy - totalH/2 + a1;               // 첫 줄 베이스라인
+        const y2 = y1 + d1 + gap + a2;               // 둘째 줄 베이스라인
+
+        // draw
+        ctx.font = '800 '+bigSize+'px system-ui, -apple-system, Segoe UI, Roboto, Arial';
+        ctx.fillStyle = FG || '#111827';
+        ctx.fillText(currentLabel, cx, y1);
+        ctx.font = subSize+'px system-ui, -apple-system, Segoe UI, Roboto, Arial';
+        ctx.fillStyle = '#6b7280';
+        ctx.fillText('D-day 2025-12-31', cx, y2);
+      }
+    };
+
+    const c = document.getElementById('c');
+    const chart = new Chart(c, {
+      type: 'doughnut',
+      data: { datasets: [{ data: [0,1], backgroundColor: [COLOR_FILLED, COLOR_EMPTY], borderWidth: 0, spacing: 0 }] },
+      options: { responsive: true, maintainAspectRatio: false, cutout:'70%', animation:{duration:0}, plugins:{ legend:{display:false}, tooltip:{enabled:false} } },
+      plugins: [centerText]
+    });
+
+    function render(){
+      const now = nowKST();
+      const today = startOfDayKST(now);
+      let dLeft = daysBetweenKST(today, DDAY);
+
+      if (dLeft > 0) currentLabel = 'D-' + dLeft;
+      else { currentLabel = 'D-Day'; dLeft = 0; }
+
+      // 도넛 진행 규칙
+      let filled = 0;
+      if (today >= startOfDayKST(WINDOW_START) && today <= startOfDayKST(DDAY)) {
+        filled = (SPAN_DAYS - dLeft) / SPAN_DAYS;
+      } else if (today > startOfDayKST(DDAY)) {
+        filled = 1;
+      }
+      filled = clamp(filled, 0, 1);
+
+      // seam 없는 렌더
+      if (filled <= 0) {
+        chart.data.datasets[0].data = [1];
+        chart.data.datasets[0].backgroundColor = [COLOR_EMPTY];
+      } else if (filled >= 1) {
+        chart.data.datasets[0].data = [1];
+        chart.data.datasets[0].backgroundColor = [COLOR_FILLED];
+      } else {
+        chart.data.datasets[0].data = [filled, 1-filled];
+        chart.data.datasets[0].backgroundColor = [COLOR_FILLED, COLOR_EMPTY];
+      }
+      chart.update();
+    }
+
+    render();
+    setInterval(render, 60*1000);
+  </script>
+</body>
+</html>
